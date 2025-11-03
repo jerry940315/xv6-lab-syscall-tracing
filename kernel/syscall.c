@@ -7,6 +7,30 @@
 #include "syscall.h"
 #include "defs.h"
 
+static char *syscall_names[] = {
+[SYS_fork]    "fork",
+[SYS_exit]    "exit",
+[SYS_wait]    "wait",
+[SYS_pipe]    "pipe",
+[SYS_read]    "read",
+[SYS_kill]    "kill",
+[SYS_exec]    "exec",
+[SYS_fstat]   "fstat",
+[SYS_chdir]   "chdir",
+[SYS_dup]     "dup",
+[SYS_getpid]  "getpid",
+[SYS_sbrk]    "sbrk",
+[SYS_sleep]   "sleep",
+[SYS_uptime]  "uptime",
+[SYS_open]    "open",
+[SYS_write]   "write",
+[SYS_mknod]   "mknod",
+[SYS_unlink]  "unlink",
+[SYS_link]    "link",
+[SYS_mkdir]   "mkdir",
+[SYS_close]   "close",
+[SYS_trace]   "trace",
+};
 
 // Fetch the uint64 at addr from the current process.
 int
@@ -102,6 +126,7 @@ extern uint64 sys_unlink(void);
 extern uint64 sys_link(void);
 extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
+extern uint64 sys_trace(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -127,26 +152,86 @@ static uint64 (*syscalls[])(void) = {
 [SYS_link]    sys_link,
 [SYS_mkdir]   sys_mkdir,
 [SYS_close]   sys_close,
+[SYS_trace]   sys_trace,
 };
 
 
 
 
 
-void
+void 
 syscall(void)
 {
+
   int num;
   struct proc *p = myproc();
-
   num = p->trapframe->a7;
-  if(num > 0 && num < NELEM(syscalls) && syscalls[num]) {
-    // Use num to lookup the system call function for num, call it,
-    // and store its return value in p->trapframe->a0
+  if (num > 0 && num < NELEM(syscalls) && syscalls[num])
+  {
+
+    uint64 arg0 = p->trapframe->a0; // Save first argument BEFORE syscall dispatch
+    uint64 arg1 = p->trapframe->a1; // Save second argument (used by exec)
+
+    // Prefetch strings/pointers we will need for printing before the
+    // syscall executes (exec may replace the process address space).
+    char sbuf[128];
+    int s_ok = 0; // 1 = valid string in sbuf, -1 = bad ptr, 0 = unused
+    char prog[128];
+    int prog_ok = 0; // for exec: 1 = valid program name, -1 = bad ptr
+
+    if (num == SYS_open || num == SYS_unlink || num == SYS_chdir || num == SYS_mkdir || num == SYS_link) {
+      if (fetchstr(arg0, sbuf, sizeof(sbuf)) < 0)
+        s_ok = -1;
+      else
+        s_ok = 1;
+    } else if (num == SYS_exec) {
+      // argv is a user pointer to an array of pointers. Fetch argv[0].
+      if (arg1 == 0) {
+        prog_ok = -1;
+      } else {
+        uint64 firstptr;
+        if (fetchaddr(arg1, &firstptr) < 0) {
+          prog_ok = -1;
+        } else {
+          if (fetchstr(firstptr, prog, sizeof(prog)) < 0)
+            prog_ok = -1;
+          else
+            prog_ok = 1;
+        }
+      }
+    }
+
+    // Call the actual syscall handler.
     p->trapframe->a0 = syscalls[num]();
-  } else {
+
+    if (p->traced)
+    {
+      char *sname = (num < NELEM(syscall_names) && syscall_names[num]) ? syscall_names[num] : "syscall";
+      int retval = (int)p->trapframe->a0;
+
+      if (num == SYS_open || num == SYS_unlink || num == SYS_chdir || num == SYS_mkdir || num == SYS_link) {
+        if (s_ok == 1) {
+          printf("[pid %d] %s(\"%s\") = %d\n", p->pid, sname, sbuf, retval);
+        } else {
+          printf("[pid %d] %s(\"<bad ptr>\") = %d\n", p->pid, sname, retval);
+        }
+      } else if (num == SYS_exec) {
+        if (prog_ok == 1) {
+          printf("[pid %d] %s(\"%s\") = %d\n", p->pid, sname, prog, retval);
+        } else {
+          printf("[pid %d] %s(\"<bad ptr>\") = %d\n", p->pid, sname, retval);
+        }
+      } else {
+        // default: print first arg as integer
+        int a0 = (int)arg0;
+        printf("[pid %d] %s(%d) = %d\n", p->pid, sname, a0, retval);
+      }
+    }
+  }
+  else
+  {
     printf("%d %s: unknown sys call %d\n",
-            p->pid, p->name, num);
+           p->pid, p->name, num);
     p->trapframe->a0 = -1;
   }
 }

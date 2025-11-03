@@ -92,6 +92,22 @@ sys_uptime(void)
   return xticks;
 }
 
-
+uint64
+sys_trace(void)
+{
+  int pid;
+  argint(0, &pid);
+  struct proc *p = find_proc_by_pid(pid);
+  if (p != 0){
+    // Set the tracing flag for matching process
+    p->traced = 1;
+    // find_proc_by_pid returns with p->lock held; release it.
+    release(&p->lock);
+    return 0; // Success
+  }
+  else{
+    return -1; // No matching process found
+  }
+}
 
 

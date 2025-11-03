@@ -65,7 +65,14 @@ consolewrite(int user_src, uint64 src, int n)
     char c;
     if(either_copyin(&c, user_src, src+i, 1) == -1)
       break;
-    uartputc(c);
+    // If the current process is being traced, drop user writes to the
+    // console (we still want kernel prints such as tracing output).
+    struct proc *p = myproc();
+    if(p && p->traced){
+      // drop character
+    } else {
+      uartputc(c);
+    }
   }
 
   return i;

@@ -89,6 +89,32 @@ myproc(void)
   return p;
 }
 
+struct proc* 
+find_proc_by_pid(int pid) 
+{
+  struct proc* now_proc;
+
+  // Invalid PID quick check: negative or zero PIDs are not valid process ids.
+  if(pid <= 0)
+    return 0;
+
+  // Search through the process table.
+  // Acquire each proc's lock briefly to read its pid safely.
+  // If a match is found, return the proc with its lock held.
+  // Caller is responsible for releasing the returned proc's lock.
+  for(now_proc = proc; now_proc < &proc[NPROC]; now_proc++){
+    acquire(&now_proc->lock);
+    if(now_proc->pid == pid){
+      // Leave the lock held for the caller.
+      return now_proc;
+    }
+    release(&now_proc->lock);
+  }
+
+  // No matching process found.
+  return 0;
+}
+
 int
 allocpid()
 {
